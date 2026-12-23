@@ -17,7 +17,7 @@ onMounted(check);
 
 <template>
   <main>
-    <h1>贝叶斯平台</h1>
+    <h1>贝叶斯平台</h1><p>数据集 · 模型 · 训练</p>
     <p role="status">后端服务 · {{ status }}</p>
     <button type="button" @click="check">重新检测</button>
   </main>
