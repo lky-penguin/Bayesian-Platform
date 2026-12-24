@@ -12,7 +12,7 @@
   追加样本这类兼容迭代为 False，字段/标签变更为 True。
 """
 from datetime import datetime
-
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
@@ -25,9 +25,12 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+
+if TYPE_CHECKING:
+    from app.models.model_version import ModelVersion
 
 
 class Dataset(Base):
@@ -62,3 +65,5 @@ class Dataset(Base):
     is_breaking: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+
+    model_versions: Mapped[list["ModelVersion"]] = relationship(back_populates="dataset")
