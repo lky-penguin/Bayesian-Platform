@@ -14,6 +14,8 @@ import logging
 import tempfile
 from pathlib import Path
 
+from app.utils.arff_reader import count_arff_rows, read_arff
+from app.utils.arff_writer import arff_token
 
 # CSV 枚举推断阈值：去重值数量 <= 该值视为枚举（类别型），否则视为自由文本
 _ENUM_MAX_DISTINCT = 50
@@ -99,3 +101,154 @@ def count_csv_rows(path: str) -> int:
     return count
 
 
+def read_dataset_fields(path: str):
+    """只解析数据集字段，不统计全文件记录数。
+
+    - ARFF：用 @attribute 声明拿精确类型与枚举值域
+    - CSV：表头取字段名，类型按前 N 行数据推断
+    """
+    fmt = detect_format(path)
+    if fmt == "arff":
+        fields, _ = read_arff(path, max_rows=100)
+    elif fmt == "csv":
+        fields, _ = read_csv(path)
+    else:
+        raise ValueError("不支持的文件格式：仅支持 .arff / .csv")
+    return fields
+
+
+def read_dataset_file(path: str):
+    """按格式解析数据集文件，返回 (format, fields, record_count)。
+
+    兼容组合入口：调用方只需要字段时应使用 read_dataset_fields，避免额外全扫。
+    """
+    fmt = detect_format(path)
+    fields = read_dataset_fields(path)
+    if fmt == "arff":
+        record_count = count_arff_rows(path)
+    else:
+        record_count = count_csv_rows(path)
+    return fmt, fields, record_count
+
+
+def read_all_rows(path: str):
+    """读取整份数据文件（不做行数截断），返回 (fields, rows)。ARFF / CSV 都支持。
+
+    追加样本需要「当前全量 + 增量」逐行合并，不能像预览那样只取前 N 行，
+    因此这里单独给出全量入口，避免调用方误用被 sample_limit 截断的数据。
+    """
+    fmt = detect_format(path)
+    if fmt == "arff":
+        return read_arff(path)
+    if fmt == "csv":
+        return read_csv(path, sample_limit=None)
+    raise ValueError("不支持的文件格式：仅支持 .arff / .csv")
+
+
+def parse_dataset_bytes(file_bytes: bytes, fmt: str):
+    """解析内存中的 ARFF/CSV 字节，返回 (fields, rows)。
+
+    解析器以路径为输入；这里用临时文件承载字节，并保证退出时清理。
+    主要服务“追加样本”等一次性的上传内容解析。
+    """
+    if fmt not in ("arff", "csv"):
+        raise ValueError("不支持的文件格式：仅支持 .arff / .csv")
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=f".{fmt}", delete=False) as tmp:
+            tmp.write(file_bytes)
+            tmp_path = tmp.name
+        return read_all_rows(tmp_path)
+    finally:
+        if tmp_path:
+            try:
+                Path(tmp_path).unlink(missing_ok=True)
+            except OSError as exc:
+                logger.warning("数据集解析临时文件清理失败（已忽略）：%s (%s)", tmp_path, exc)
+
+
+def write_dataset_file(
+    path: str, fields: list[dict], rows: list[list], fmt: str | None = None
+) -> None:
+    """把 fields + rows 写成 ARFF / CSV 文件（追加样本合并后的落盘入口）。
+
+    - fields: [{name, type, enum_values}]，type 取 numeric / enum / string；
+    - ARFF 按字段类型输出 @attribute，enum 还原成 {v1,v2} 值域；
+    - 值统一按字符串写出，含逗号/引号/空白时按 ARFF 规则加引号。
+    """
+    fmt = fmt or detect_format(path)
+    if fmt == "arff":
+        lines = ["@relation dataset", ""]
+        for field in fields:
+            ftype = str(field.get("type", "numeric")).lower()
+            if ftype == "enum" and field.get("enum_values"):
+                type_text = "{" + ",".join(arff_token(v) for v in field["enum_values"]) + "}"
+            elif ftype == "numeric":
+                type_text = "numeric"
+            else:
+                type_text = "string"
+            lines.append(f"@attribute {arff_token(field.get('name'))} {type_text}")
+        lines.append("")
+        lines.append("@data")
+        for row in rows:
+            lines.append(",".join(arff_token(v) for v in row))
+        Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return
+    if fmt == "csv":
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow([str(field.get("name")) for field in fields])
+            writer.writerows(rows)
+        return
+    raise ValueError("不支持的文件格式：仅支持 .arff / .csv")
+
+
+def read_sample_rows(
+    file_path: str,
+    fields_schema: list[dict] | None,
+    offset: int = 0,
+    limit: int = 50,
+) -> list[dict]:
+    """读取第 offset..offset+limit 条样本，返回 [{字段名: 值}]。
+
+    字段名优先取登记的 fields_schema（与数据预览、推理表单同一口径），
+    缺失时回退到文件自身的表头。ARFF 与 CSV 都支持。
+
+    注意：值统一为文件里的原始字符串，数值转换由调用方按字段类型决定。
+    """
+    fmt = detect_format(file_path)
+    need = offset + limit
+    if fmt == "csv":
+        raw_fields, rows = read_csv(file_path, sample_limit=need)
+    else:
+        raw_fields, rows = read_arff(file_path, max_rows=need)
+
+    if fields_schema:
+        names = [str(f.get("name", f"col_{i}")) for i, f in enumerate(fields_schema)]
+    else:
+        names = [str(f.get("name", f"col_{i}")) for i, f in enumerate(raw_fields)]
+
+    return [
+        {names[i]: (row[i] if i < len(row) else None) for i in range(len(names))}
+        for row in rows[offset:need]
+    ]
+
+
+def build_fields_schema(fields: list[dict], label_field: str) -> list[dict]:
+    """把解析出的 fields 加上角色 role，转为可入库的 fields_schema。
+
+    - name == label_field 的字段标记为 label，其余为 feature
+    - 保留 type / enum_values / sample_values
+    """
+    schema = []
+    for f in fields:
+        schema.append(
+            {
+                "name": f["name"],
+                "role": "label" if f["name"] == label_field else "feature",
+                "type": f["type"],
+                "enum_values": f.get("enum_values", []),
+                "sample_values": f.get("sample_values", []),
+            }
+        )
+    return schema
