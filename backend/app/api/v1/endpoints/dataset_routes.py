@@ -28,8 +28,14 @@ def get_dataset_versions(dataset_id: int, db: Session = Depends(get_db)):
     return unwrap(DatasetService(db).get_versions(dataset_id))
 
 
+@router.get("/{dataset_id}/fields-schema", response_model=ResponseModel)
+def get_fields(dataset_id: int, db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).get_fields_schema(dataset_id))
 
 
+@router.get("/{dataset_id}/preview", response_model=ResponseModel)
+def preview(dataset_id: int, page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=50), db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).get_preview(dataset_id, page=page, page_size=page_size))
 
 
 @router.post("/upload", response_model=ResponseModel)
