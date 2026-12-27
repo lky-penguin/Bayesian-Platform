@@ -8,7 +8,7 @@ const routes = [
   { path: '/models', name: '贝叶斯网络模型中心', component: { render: () => h("p", "该页面尚未接入") }, meta: { title: '贝叶斯网络模型中心' } },
   { path: '/:pathMatch(.*)*', redirect: '/datasets' },
 ];
-const router = createRouter({ history: createWebHistory(), routes });
+const router = createRouter({ history: createWebHistory(), routes, scrollBehavior: (_to, _from, saved) => saved ?? {top:0} });
 //标题统一带软件全名
 router.afterEach((to) => {
   document.title = `${String(to.meta.title || '基于贝叶斯网络的复杂系统态势感知软件')} - 基于贝叶斯网络的复杂系统态势感知软件`;
