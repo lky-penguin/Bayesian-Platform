@@ -1,0 +1,65 @@
+from typing import Optional  # 数据集上传，预览，迭代与算法适配
+
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from sqlalchemy.orm import Session
+
+from app.api.utils import unwrap
+from app.db import get_db
+from app.schemas.common import ResponseModel
+from app.schemas.dataset import DatasetAnalysisRequest
+from app.services.dataset_service import DatasetService
+
+router = APIRouter(prefix="/datasets", tags=["数据集"])
+
+
+
+@router.get("", response_model=ResponseModel)
+def list_datasets(page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=200), db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).get_list(page=page, page_size=page_size))
+
+
+@router.get("/{dataset_id}", response_model=ResponseModel)
+def get_dataset(dataset_id: int, db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).get(dataset_id))
+
+
+@router.get("/{dataset_id}/versions", response_model=ResponseModel)
+def get_dataset_versions(dataset_id: int, db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).get_versions(dataset_id))
+
+
+@router.get("/{dataset_id}/fields-schema", response_model=ResponseModel)
+def get_fields(dataset_id: int, db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).get_fields_schema(dataset_id))
+
+
+@router.get("/{dataset_id}/preview", response_model=ResponseModel)
+def preview(dataset_id: int, page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=50), db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).get_preview(dataset_id, page=page, page_size=page_size))
+
+
+@router.post("/upload", response_model=ResponseModel)
+async def upload_dataset(
+    file: UploadFile = File(...),
+    name: str = Form(..., min_length=1, max_length=128),
+    db: Session = Depends(get_db),
+):
+    data = await file.read()
+    return unwrap(DatasetService(db).upload_from_file(
+        name=name, filename=file.filename or "dataset.arff", file_bytes=data,
+    ))
+
+
+
+
+@router.get("/{dataset_id}/revisions", response_model=ResponseModel)
+def revisions(dataset_id: int, db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).get_revisions(dataset_id))
+
+
+
+
+
+
+
+
