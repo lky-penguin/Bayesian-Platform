@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref } from 'vue';
 import {
-  deleteDatasetVersion, disableDatasetVersion, getDatasetList,
+  appendDatasetRows, deleteDatasetVersion, disableDatasetVersion, getDatasetList,
   getDatasetVersions, uploadDatasetFile,
 } from '@/api/datasetApi';
 import type { Dataset, DatasetVersion } from '@/types/security';
@@ -103,6 +103,29 @@ async function changeVersion(version: DatasetVersion, action: 'disable' | 'delet
     if (session === versionSession) versionBusy.value = false;
   }
 }
+
+async function append(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  const target = versionTarget.value;
+  if (!file || !target || versionBusy.value) return;
+  const session = versionSession;
+  versionBusy.value = true;
+  versionError.value = '';
+  try {
+    await appendDatasetRows(target.dataset_id, file);
+    if (session !== versionSession) return;
+    await loadVersions();
+    await load();
+  } catch (err) {
+    if (session === versionSession) {
+      versionError.value = err instanceof Error ? err.message : '追加数据失败';
+    }
+  } finally {
+    input.value = '';
+    if (session === versionSession) versionBusy.value = false;
+  }
+}
 </script>
 
 <template>
@@ -117,6 +140,10 @@ async function changeVersion(version: DatasetVersion, action: 'disable' | 'delet
     </p>
     <el-dialog :model-value="!!versionTarget" title="版本管理" @close="closeVersions">
       <h3>{{ versionTarget?.name }}</h3>
+      <label>
+        追加数据
+        <input type="file" accept=".csv,.arff" :disabled="versionBusy" @change="append">
+      </label>
       <p v-if="versionLoading">正在加载版本...</p>
       <p v-if="versionError" role="alert">{{ versionError }}</p>
       <button v-if="versionError" type="button" @click="loadVersions">重试</button>
