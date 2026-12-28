@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { getDatasetList, uploadDatasetFile } from '@/api/datasetApi';
-import type { Dataset } from '@/types/security';
+import {
+  deleteDatasetVersion, disableDatasetVersion, getDatasetList,
+  getDatasetVersions, uploadDatasetFile,
+} from '@/api/datasetApi';
+import type { Dataset, DatasetVersion } from '@/types/security';
 
 const items = ref<Dataset[]>([]);
 const error = ref('');
+const versionTarget = ref<Dataset | null>(null);
+const versions = ref<DatasetVersion[]>([]);
+const versionError = ref('');
+const versionLoading = ref(false);
+const versionBusy = ref(false);
+let versionRequest = 0;
+let versionSession = 0;
 
 async function load() {
   error.value = '';
@@ -16,7 +26,7 @@ async function load() {
 }
 
 let mounted = true;
-onUnmounted(() => { mounted = false; });
+onUnmounted(() => { mounted = false; versionRequest += 1; versionSession += 1; });
 
 onMounted(async () => {
   const savedScroll = history.state?.scroll as { left: number; top: number } | null;
@@ -39,6 +49,60 @@ async function upload(event: Event) {
     input.value = '';
   }
 }
+
+async function loadVersions() {
+  const target = versionTarget.value;
+  if (!target) return;
+  const request = ++versionRequest;
+  versionLoading.value = true;
+  versionError.value = '';
+  try {
+    const result = await getDatasetVersions(target.dataset_id);
+    if (request === versionRequest) versions.value = result;
+  } catch (err) {
+    if (request === versionRequest) {
+      versionError.value = err instanceof Error ? err.message : '加载版本失败';
+    }
+  } finally {
+    if (request === versionRequest) versionLoading.value = false;
+  }
+}
+
+function openVersions(dataset: Dataset) {
+  versionSession += 1;
+  versionTarget.value = dataset;
+  versions.value = [];
+  void loadVersions();
+}
+
+function closeVersions() {
+  versionRequest += 1;
+  versionSession += 1;
+  versionTarget.value = null;
+  versionLoading.value = false;
+  versionBusy.value = false;
+}
+
+async function changeVersion(version: DatasetVersion, action: 'disable' | 'delete') {
+  if (versionBusy.value) return;
+  if (action === 'delete' && !window.confirm(`确定删除版本 ${version.dataset_version} 吗？`)) return;
+  const session = versionSession;
+  versionBusy.value = true;
+  versionError.value = '';
+  try {
+    if (action === 'disable') await disableDatasetVersion(version.dataset_version_id);
+    else await deleteDatasetVersion(version.dataset_version_id);
+    if (session !== versionSession) return;
+    await loadVersions();
+    await load();
+  } catch (err) {
+    if (session === versionSession) {
+      versionError.value = err instanceof Error ? err.message : '操作失败';
+    }
+  } finally {
+    if (session === versionSession) versionBusy.value = false;
+  }
+}
 </script>
 
 <template>
@@ -49,6 +113,21 @@ async function upload(event: Event) {
     <p v-if="!error && !items.length">暂无数据集</p>
     <p v-for="item in items" :key="item.dataset_id">
       <RouterLink :to="'/datasets/' + item.dataset_id">{{ item.name }}</RouterLink>
+      <button type="button" @click="openVersions(item)">版本管理</button>
     </p>
+    <el-dialog :model-value="!!versionTarget" title="版本管理" @close="closeVersions">
+      <h3>{{ versionTarget?.name }}</h3>
+      <p v-if="versionLoading">正在加载版本...</p>
+      <p v-if="versionError" role="alert">{{ versionError }}</p>
+      <button v-if="versionError" type="button" @click="loadVersions">重试</button>
+      <p v-if="!versionLoading && !versionError && !versions.length">暂无版本</p>
+      <ul v-if="versions.length">
+        <li v-for="version in versions" :key="version.dataset_version_id">
+          {{ version.dataset_version }} · {{ version.enabled ? '已启用' : '已停用' }}
+          <button type="button" :disabled="versionBusy || !version.enabled" @click="changeVersion(version, 'disable')">停用</button>
+          <button type="button" :disabled="versionBusy" @click="changeVersion(version, 'delete')">删除</button>
+        </li>
+      </ul>
+    </el-dialog>
   </section>
 </template>
