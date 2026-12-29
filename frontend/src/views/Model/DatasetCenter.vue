@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { getDatasetList, uploadDatasetFile } from '@/api/datasetApi';
 import type { Dataset } from '@/types/security';
 
@@ -15,7 +15,15 @@ async function load() {
   }
 }
 
-onMounted(load);
+let mounted = true;
+onUnmounted(() => { mounted = false; });
+
+onMounted(async () => {
+  const savedScroll = history.state?.scroll as { left: number; top: number } | null;
+  await load();
+  await nextTick();
+  if (mounted && savedScroll) window.scrollTo(savedScroll.left, savedScroll.top);
+});
 
 async function upload(event: Event) {
   const input = event.target as HTMLInputElement;
