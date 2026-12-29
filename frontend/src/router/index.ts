@@ -5,7 +5,7 @@ const routes = [
   { path: '/datasets', name: '态势感知数据集中心', component: () => import('@/views/Model/DatasetCenter.vue'), meta: { title: '态势感知数据集中心' } },
   { path: '/datasets/:datasetId', name: '数据集详情', component: () => import('@/views/Dataset/DatasetDetailView.vue'), meta: { title: '数据集详情' } },
   { path: '/risk', name: '贝叶斯网络模型训练', component: { render: () => h("p", "该页面尚未接入") }, meta: { title: '贝叶斯网络模型训练' } },
-  { path: '/models', name: '贝叶斯网络模型中心', component: { render: () => h("p", "该页面尚未接入") }, meta: { title: '贝叶斯网络模型中心' } },
+  { path: '/models', name: '贝叶斯网络模型中心', component: () => import('@/views/Model/ModelCenter.vue'), meta: { title: '贝叶斯网络模型中心' } },
   { path: '/:pathMatch(.*)*', redirect: '/datasets' },
 ];
 const router = createRouter({ history: createWebHistory(), routes, scrollBehavior: (_to, _from, saved) => saved ?? {top:0} });
