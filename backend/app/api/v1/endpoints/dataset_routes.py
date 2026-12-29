@@ -61,9 +61,15 @@ def revisions(dataset_id: int, db: Session = Depends(get_db)):
     return unwrap(DatasetService(db).get_revisions(dataset_id))
 
 
+@router.post("/{dataset_id}/disable", response_model=ResponseModel)
+def disable_dataset(dataset_id: int, db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).disable(dataset_id))
 
 
 
 
 
 
+@router.delete("/{dataset_id}", response_model=ResponseModel)
+def delete_dataset(dataset_id: int, db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).delete(dataset_id))
