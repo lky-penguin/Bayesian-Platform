@@ -50,6 +50,10 @@ async def upload_dataset(
     ))
 
 
+@router.post("/{dataset_id}/revisions/append", response_model=ResponseModel)
+async def append_rows(dataset_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
+    data = await file.read()
+    return unwrap(DatasetService(db).append_rows(dataset_id, file.filename or "increment.arff", data))
 
 
 @router.get("/{dataset_id}/revisions", response_model=ResponseModel)
@@ -57,9 +61,15 @@ def revisions(dataset_id: int, db: Session = Depends(get_db)):
     return unwrap(DatasetService(db).get_revisions(dataset_id))
 
 
+@router.post("/{dataset_id}/disable", response_model=ResponseModel)
+def disable_dataset(dataset_id: int, db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).disable(dataset_id))
 
 
 
 
 
 
+@router.delete("/{dataset_id}", response_model=ResponseModel)
+def delete_dataset(dataset_id: int, db: Session = Depends(get_db)):
+    return unwrap(DatasetService(db).delete(dataset_id))
